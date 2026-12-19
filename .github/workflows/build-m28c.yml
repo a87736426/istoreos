@@ -67,8 +67,8 @@ jobs:
     - name: Load custom configuration
       run: |
         cp -f $GITHUB_WORKSPACE/$CONFIG_FILE /workdir/openwrt/.config
-        chmod +x $DIY_P2_SH
         cp -f $DIY_P2_SH /workdir/openwrt/diy-part2.sh
+        chmod +x /workdir/openwrt/diy-part2.sh
         cd /workdir/openwrt
         ./diy-part2.sh
 
