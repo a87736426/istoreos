@@ -24,14 +24,16 @@ EOF
 fi
 
 # ============================================================
-# 2. Golang 版本：保留 iStoreOS 原生的 Go 1.26
-#    不要替换成 kenzok8/golang（那会降到 1.24.13），
-#    adguardhome 0.107.79 的 go.mod 要求 go >= 1.26.6，
-#    用 1.24 会在编译阶段直接失败：
-#    "go: ../../go.mod requires go >= 1.26.6 (running go 1.24.13)"
+# 2. Golang 版本：使用 iStoreOS 原生的 Go 1.27
+#    - adguardhome 0.107.79 的 go.mod 要求 go >= 1.26.6
+#    - v2dat 0.1.7 的 go.mod 要求 go >= 1.27
+#    原生 feed 自带 golang1.27 (1.27.1)，把 GO_DEFAULT_VERSION 设为 1.27
+#    即可让 golang/host 拉 golang1.27/host，所有 Go 包统一用 1.27。
+#    不要用 kenzok8/golang（会降到 1.24.13，两个包都编译失败）。
+#    实际修改放在 feeds update/install 之后（见第 3 节末），避免被覆盖。
 # ============================================================
 GO_VER=$(grep -m1 '^GO_DEFAULT_VERSION:=' feeds/packages/lang/golang/golang-values.mk 2>/dev/null | sed 's/.*:=//')
-echo "[diy2] 原生默认 Go 版本: ${GO_VER:-unknown} (需 >= 1.26 以支持 adguardhome)"
+echo "[diy2] 原生默认 Go 版本: ${GO_VER:-unknown} (将在 feeds install 后升为 1.27)"
 
 # ============================================================
 # 3. 冲突包清理（第三方源优先保留官方稳定版）
@@ -44,6 +46,19 @@ find feeds/kenzo feeds/small -type d -name 'luci-app-tailscale' -exec rm -rf {} 
 
 ./scripts/feeds update -a >/dev/null 2>&1
 ./scripts/feeds install -a >/dev/null 2>&1
+
+# ============================================================
+# 3a. 升级默认 Go 到 1.27（须在 feeds update 之后，否则被覆盖）
+#     adguardhome 需 >=1.26.6，v2dat 需 >=1.27；原生 golang1.27=1.27.1
+#     golang/host 会因 GO_DEFAULT_VERSION=1.27 而拉 golang1.27/host
+# ============================================================
+if [ -f feeds/packages/lang/golang/golang-values.mk ]; then
+  sed -i 's/^GO_DEFAULT_VERSION:=.*/GO_DEFAULT_VERSION:=1.27/' feeds/packages/lang/golang/golang-values.mk
+  GO_VER=$(grep -m1 '^GO_DEFAULT_VERSION:=' feeds/packages/lang/golang/golang-values.mk | sed 's/.*:=//')
+  echo "[diy2] 已将默认 Go 版本设为 ${GO_VER} (v2dat 需 >=1.27)"
+else
+  echo "[diy2] WARN: golang-values.mk 不存在，无法升级 Go 版本"
+fi
 
 # ============================================================
 # 3b. 修复第三方源日期式版本号（APK 包管理器不接受 x.y.z-YYYYMMDD）
