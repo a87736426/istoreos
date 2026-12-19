@@ -53,3 +53,38 @@ package/kernel/aic8800/                    AIC8800 Wi-Fi 6 驱动 + 补丁
 
 - 这是内核级移植，首次编译可能因包符号/DTS 细节失败，需按日志迭代修复。
 - 刷机前请备份原厂固件；sysupgrade 不覆盖 U-Boot，但仍有变砖风险，务必确认设备为 M28C（RK3528）。
+
+## 换电脑后如何续编（重要）
+
+编译全在 GitHub Actions 云端，**换电脑不影响正在运行的编译**。本仓库已包含全部配置，新电脑只需：
+
+```bash
+git clone -b istoreos-25.12 https://github.com/a87736426/istoreos.git
+cd istoreos
+# 配置文件已在仓库对应路径：.config / diy-part1.sh / diy-part2.sh /
+# .github/workflows/build-m28c.yml / target/.../rk3528-mangopi-m28c.dts / package/kernel/aic8800/
+```
+
+查看编译结果：仓库 → Actions → 最新 **Build iStoreOS M28C Firmware** → 点进 run 看各步骤。
+成功固件在 Releases（tag `m28c-*`）。
+
+### 若编译失败，按日志定位（附历史诊断）
+
+| 步骤 | 错误 | 修复 |
+|---|---|---|
+| Load custom configuration | `diy-part2.sh: Permission denied` | workflow 里 `cp` 后对 openwrt 内副本 `chmod +x` |
+| Load custom configuration | `cd: openwrt: No such file` | diy-part2.sh 开头改为兼容当前目录已是源码根 |
+| Compile firmware | `ERROR: info field 'version' has invalid value`（luci-theme-design 5.8.0-20240106） | diy-part2.sh 加 sed 把 `x.y.z-YYYYMMDD` 改为 `x.y.z`（**已修复并推送**） |
+
+已确认：`target/linux compile` 成功、内核 6.12.112 模块齐全、**M28C DTS 无 dtc 错误**；aic8800/adguardhome 首次 download 网络抖动经 `make -j1` 重试可过。递归依赖（fchomo/homeproxy 等）是非致命警告。
+
+拉取失败日志的方法（需一个有 repo 权限的 PAT）：
+```bash
+# 列出 run 的 job，找失败步骤
+curl -H "Authorization: Bearer $TOKEN" \
+  https://api.github.com/repos/a87736426/istoreos/actions/runs/<RUN_ID>/jobs
+# 下载 job 日志（返回 zip 或纯文本）
+curl -L -H "Authorization: Bearer $TOKEN" \
+  https://api.github.com/repos/a87736426/istoreos/actions/jobs/<JOB_ID>/logs -o joblog.tmp
+```
+把日志拖给我即可继续定位修复。当前版本的关键修复（版本号 sed）已在仓库最新提交中，无需重做。
