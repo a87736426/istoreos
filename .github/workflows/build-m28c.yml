@@ -1,0 +1,116 @@
+name: Build iStoreOS M28C Firmware
+
+on:
+  workflow_dispatch:
+
+env:
+  REPO_URL: https://github.com/a87736426/istoreos
+  REPO_BRANCH: istoreos-25.12
+  CONFIG_FILE: .config
+  DIY_P1_SH: diy-part1.sh
+  DIY_P2_SH: diy-part2.sh
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Initialization environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        sudo docker image prune --all --force
+        sudo -E apt-get -qq update
+        sudo -E apt-get -qq install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential bzip2 ccache cmake cpio curl device-tree-compiler fastjar flex gawk gettext gcc-multilib g++-multilib git gperf haveged help2man intltool libc6-dev-i386 libelf-dev libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses5-dev libncursesw5-dev libpython3-dev libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp ninja-build p7zip p7zip-full patch pkgconf python2.7 python3 python3-pyelftools python3-setuptools qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+        sudo -E apt-get -qq autoremove --purge
+        sudo -E apt-get -qq clean
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /workdir
+        sudo chown $USER:$GROUPS /workdir
+
+    - name: Clone source code
+      working-directory: /workdir
+      run: |
+        df -hT $PWD
+        git clone --depth 1 $REPO_URL -b $REPO_BRANCH openwrt
+        ln -sf /workdir/openwrt $GITHUB_WORKSPACE/openwrt
+
+    - name: Inject M28C port files (DTS + AIC8800)
+      run: |
+        # 内核 M28C 设备树
+        cp -f $GITHUB_WORKSPACE/target/linux/rockchip/dts/rk3528/rk3528-mangopi-m28c.dts \
+              /workdir/openwrt/target/linux/rockchip/dts/rk3528/
+        # AIC8800 Wi-Fi 6 驱动包
+        mkdir -p /workdir/openwrt/package/kernel/aic8800
+        cp -rf $GITHUB_WORKSPACE/package/kernel/aic8800/* \
+               /workdir/openwrt/package/kernel/aic8800/
+        echo "M28C DTS + AIC8800 injected"
+        ls -l /workdir/openwrt/target/linux/rockchip/dts/rk3528/rk3528-mangopi-m28c.dts
+        ls /workdir/openwrt/package/kernel/aic8800/
+
+    - name: Load custom feeds
+      run: |
+        chmod +x $DIY_P1_SH
+        cd /workdir/openwrt
+        $GITHUB_WORKSPACE/$DIY_P1_SH
+
+    - name: Update feeds
+      run: cd /workdir/openwrt && ./scripts/feeds update -a
+
+    - name: Install feeds
+      run: cd /workdir/openwrt && ./scripts/feeds install -a
+
+    - name: Load custom configuration
+      run: |
+        cp -f $GITHUB_WORKSPACE/$CONFIG_FILE /workdir/openwrt/.config
+        chmod +x $DIY_P2_SH
+        cp -f $DIY_P2_SH /workdir/openwrt/diy-part2.sh
+        cd /workdir/openwrt
+        ./diy-part2.sh
+
+    - name: Download package
+      id: package
+      run: |
+        cd /workdir/openwrt
+        make defconfig
+        make download -j8
+        find dl -size -1024c -exec rm -f {} \;
+
+    - name: Compile firmware
+      id: compile
+      run: |
+        cd /workdir/openwrt
+        echo "$(nproc) threads compile"
+        make -j$(nproc) || make -j1 || make -j1 V=s
+        echo "status=success" >> $GITHUB_OUTPUT
+        echo "TAG_NAME=m28c-$(date +'%Y.%m.%d-%H%M')" >> $GITHUB_ENV
+
+    - name: Upload firmware to Release
+      if: steps.compile.outputs.status == 'success' && !cancelled()
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ env.TAG_NAME }}
+        name: iStoreOS M28C 定制固件
+        body: |
+          Widora MangoPi M28C 定制固件 (iStoreOS 25.12 / 内核 6.12)
+          集成: QModem / Wi-Fi6(AIC8800) / PWM风扇 / Tailscale / BBR / Argon+Design / ttyd / 分区扩容 / 中文
+          默认 LAN: 192.168.6.1  WiFi: M28C_5G / password123
+        files: |
+          /workdir/openwrt/bin/targets/rockchip/armv8/*sysupgrade*.img.gz
+          /workdir/openwrt/bin/targets/rockchip/armv8/*.manifest
+          /workdir/openwrt/bin/targets/rockchip/armv8/*buildinfo*
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Upload firmware artifact
+      if: steps.compile.outputs.status == 'success' && !cancelled()
+      uses: actions/upload-artifact@v4
+      with:
+        name: iStoreOS-M28C-firmware
+        path: |
+          /workdir/openwrt/bin/targets/rockchip/armv8/*sysupgrade*.img.gz
+          /workdir/openwrt/bin/targets/rockchip/armv8/*.manifest
