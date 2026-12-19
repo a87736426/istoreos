@@ -44,6 +44,16 @@ find feeds/kenzo feeds/small -type d -name 'luci-app-tailscale' -exec rm -rf {} 
 ./scripts/feeds install -a >/dev/null 2>&1
 
 # ============================================================
+# 3b. 修复第三方源日期式版本号（APK 包管理器不接受 x.y.z-YYYYMMDD）
+#     luci-theme-design: 5.8.0-20240106 -> 5.8.0，否则编译报
+#     "ERROR: info field 'version' has invalid value"
+# ============================================================
+for _mk in $(find feeds/kenzo feeds/small -name Makefile -type f 2>/dev/null); do
+  sed -i -E 's/^(PKG_VERSION:=)([0-9]+\.[0-9]+\.[0-9]+)-[0-9]{8}(-[a-z0-9]+)?$/\1\2\3/' "$_mk" 2>/dev/null || true
+done
+echo "[diy2] 已修复第三方源日期式版本号 (含 luci-theme-design)"
+
+# ============================================================
 # 4. 默认主题 / LAN IP / 中文
 # ============================================================
 # 默认主题设为 Design（Argon 仍编入，可在后台切换）
