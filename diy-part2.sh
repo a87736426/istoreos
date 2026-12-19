@@ -2,7 +2,8 @@
 # diy-part2.sh — 在 feeds 安装、.config 就位后执行
 # 目标：追加 M28C 设备定义到 armv8.mk、冲突修复、中文/主题/IP/扩容/BBR 首次启动配置
 
-cd openwrt || exit 1
+# 兼容两种调用位置：若当前目录不是源码根（无 target/linux），则尝试进入 openwrt
+[ -d target/linux ] || { [ -d openwrt/target/linux ] && cd openwrt || true; }
 
 # ============================================================
 # 1. 追加 M28C 设备定义到 armv8.mk（若不存在）
