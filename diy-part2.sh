@@ -24,12 +24,14 @@ EOF
 fi
 
 # ============================================================
-# 2. Golang 版本修复（支持新版 Go 插件）
+# 2. Golang 版本：保留 iStoreOS 原生的 Go 1.26
+#    不要替换成 kenzok8/golang（那会降到 1.24.13），
+#    adguardhome 0.107.79 的 go.mod 要求 go >= 1.26.6，
+#    用 1.24 会在编译阶段直接失败：
+#    "go: ../../go.mod requires go >= 1.26.6 (running go 1.24.13)"
 # ============================================================
-rm -rf feeds/packages/lang/golang
-git clone -q --depth 1 https://github.com/kenzok8/golang.git feeds/packages/lang/golang 2>/dev/null || \
-  cp -r feeds/packages/lang/golang.bak feeds/packages/lang/golang 2>/dev/null || true
-./scripts/feeds install -p packages golang >/dev/null 2>&1 || true
+GO_VER=$(grep -m1 '^GO_DEFAULT_VERSION:=' feeds/packages/lang/golang/golang-values.mk 2>/dev/null | sed 's/.*:=//')
+echo "[diy2] 原生默认 Go 版本: ${GO_VER:-unknown} (需 >= 1.26 以支持 adguardhome)"
 
 # ============================================================
 # 3. 冲突包清理（第三方源优先保留官方稳定版）
